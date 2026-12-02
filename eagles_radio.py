@@ -443,6 +443,7 @@ def status():
     return {
         "playing": playing, "want_play": want_play,
         "station": {"id": st.get("id"), "name": st.get("name"), "url": st.get("url")},
+        "need_url": not re.match(r"https?://", st.get("url", "")),
         "program": program_now(st.get("timetable")),
         "timetable": timetable_today(st.get("timetable")),
         "title": title,
@@ -620,6 +621,7 @@ input{font:inherit;width:100%;padding:12px;margin:8px 0 0;border:1px solid var(-
 .tt summary{cursor:pointer;font-weight:700;font-size:.85rem;color:var(--muted);padding:8px 0;list-style:none}.tt summary::-webkit-details-marker{display:none}
 .tr{display:flex;gap:12px;padding:8px 6px;border-radius:10px;font-size:.88rem}.tr .tm{color:var(--muted);min-width:7.5em;font-variant-numeric:tabular-nums}
 .tr.now{background:#a3123a14;font-weight:700}.tr.now .tm{color:var(--accent)}.tr.past{opacity:.45}
+.warn{display:block;width:100%;text-align:left;font:inherit;font-size:.85rem;font-weight:600;color:#7a0f28;background:#fff;border:0;border-radius:14px;padding:11px 14px;margin:0 0 12px;cursor:pointer}
 .picker{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;font:inherit;color:#fff;background:#ffffff1f;border:1px solid #ffffff38;border-radius:16px;padding:12px 14px;margin:0 0 14px;cursor:pointer;text-align:left}
 .picker .pn{font-size:1.35rem;font-weight:800;line-height:1.25}.picker .pc{font-size:.72rem;opacity:.75}.picker svg{width:20px;height:20px;flex:none;opacity:.85}
 .scrim{position:fixed;inset:0;background:#0007;z-index:20;opacity:0;pointer-events:none;transition:opacity .25s}.scrim.open{opacity:1;pointer-events:auto}
@@ -639,6 +641,7 @@ input{font:inherit;width:100%;padding:12px;margin:8px 0 0;border:1px solid var(-
 <header><div class="brand"><b>EAGLES</b> RADIO</div><div class="pill" id="pill">—</div></header>
 <section class="hero" id="hero">
 <div class="label" style="margin-bottom:8px">Now Playing</div>
+<button class="warn" id="needurl" hidden>⚠ この局の配信の URL がまだ入っていません。ここを押して「放送局の設定」で入れてください</button>
 <button class="picker" id="openpick" aria-haspopup="listbox"><div><div class="pn" id="st">—</div><div class="pc" id="stcount"></div></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg></button>
 <div class="meta"><div class="chip"><span>番組</span><b id="prog">—</b></div><div class="chip"><span>曲</span><b id="title">—</b></div></div>
 <div class="controls"><button class="skip" id="prev" aria-label="前の局"></button><button class="playbtn" id="toggle" aria-label="再生／停止"></button><button class="skip" id="next" aria-label="次の局"></button><div class="bars"><i></i><i></i><i></i><i></i></div><div class="status" id="state"></div></div>
@@ -693,13 +696,14 @@ async function refresh(){try{S=await (await fetch('/api/status',{cache:'no-store
  const s=S;$('hero').classList.toggle('playing',s.playing);
  $('st').textContent=s.station.name||'—';$('url').textContent=s.station.url||'';
  $('prog').textContent=s.program||'—（この局は取れません）';$('title').textContent=s.title||'—（この局は取れません）';
+ $('needurl').hidden=!s.need_url;
  $('ttbox').hidden=!s.timetable;
  if(s.timetable){let past=true;$('tt').innerHTML=s.timetable.map(e=>{if(e.now)past=false;const c=e.now?' now':(past?' past':'');return '<div class="tr'+c+'"><span class="tm">'+esc(e.start)+'〜'+esc(e.end)+'</span><span>'+esc(e.title)+(e.now?' ・ 放送中':'')+'</span></div>'}).join('')}
  $('toggle').innerHTML=s.want_play?I.pause:I.play;$('prev').innerHTML=I.prev;$('next').innerHTML=I.next;
  const one=s.stations.length<2;$('prev').disabled=one;$('next').disabled=one;
  $('stcount').textContent=one?'登録している局は1つ':'タップして選ぶ（'+s.stations.length+'局）';
  if(!$('pick').classList.contains('open'))renderOpts();
- $('state').textContent=s.playing?'再生中':(s.speaker?'停止中':'スピーカーを待っています');
+ $('state').textContent=s.playing?'再生中':(s.need_url?'URL を入れてください':(s.speaker?'停止中':'スピーカーを待っています'));
  $('pill').textContent=s.playing?'● ON AIR':(s.speaker?'待機':'スピーカーなし');$('pill').className='pill'+(s.playing?' live':'');
  if(!editing)$('stations').innerHTML=s.stations.map(x=>{const sel=x.id===s.station.id;return '<div class="item'+(sel?' sel':'')+'" id="row-'+x.id+'"><div class="icon view">'+I.radio+'</div><div class="grow view"><div class="t">'+esc(x.name)+'</div><div class="s">'+esc(x.url)+'</div></div>'+(sel?'<span class="tag view">選択中</span>':'')+'<button class="btn ghost view" data-edit="'+x.id+'">編集</button><button class="btn ghost view" data-del="'+x.id+'" aria-label="消す">✕</button>'
  +'<div class="edit"><input id="en-'+x.id+'" value="'+esc(x.name)+'" placeholder="局の名前"><input id="eu-'+x.id+'" value="'+esc(x.url)+'" placeholder="配信の URL" inputmode="url"><div class="row2"><button class="btn ghost" data-cancel="1">やめる</button><button class="btn" data-save="'+x.id+'">保存</button></div></div></div>'}).join('');
@@ -717,7 +721,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  else if(b.id==='scan')post('/api/bt/scan');
  else if(b.id==='openadd'){sheet(true);if(S&&!S.scan.running)post('/api/bt/scan')}
  else if(d.close){editing=null;sheet(false,d.close)}
- else if(b.id==='openst')sheet(true,'stsheet');
+ else if(b.id==='openst'||b.id==='needurl')sheet(true,'stsheet');
  else if(b.id==='openpick')picker(true);else if(b.id==='closepick')picker(false);
  else if(d.pick){picker(false);if(d.pick!==S.station.id){await post('/api/station',{id:d.pick});toast('切り替えました')}}
  else if(b.id==='prev')stepStation(-1);else if(b.id==='next')stepStation(1);

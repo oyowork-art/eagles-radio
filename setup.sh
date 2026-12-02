@@ -1,8 +1,8 @@
 #!/bin/bash
 # イーグルスラジオを1行で入れる
 #   curl -sL https://raw.githubusercontent.com/oyowork-art/eagles-radio/main/setup.sh | bash
-# 電池の残りも見たいとき（bluez-alsa のハンズフリーを有効にする。やらなくても動く）
-#   curl -sL https://raw.githubusercontent.com/oyowork-art/eagles-radio/main/setup.sh | bash -s -- --battery
+# 電池の残りの表示（bluez-alsa のハンズフリー）も一緒に入る。いらないときは最後に --no-battery を付ける
+#   curl -sL https://raw.githubusercontent.com/oyowork-art/eagles-radio/main/setup.sh | bash -s -- --no-battery
 #
 # Raspberry Pi OS Lite（trixie）に、Raspberry Pi Imager で書き込み、SSH で入ったあとに打つ。
 # やっていることは、note の記事の手順と同じ。
@@ -10,8 +10,8 @@ set -euo pipefail
 
 REPO_RAW="${REPO_RAW:-https://raw.githubusercontent.com/oyowork-art/eagles-radio/main}"
 APP_DIR=/opt/eagles-radio
-BATTERY=no
-[ "${1:-}" = "--battery" ] && BATTERY=yes
+BATTERY=yes
+case "${1:-}" in --no-battery*) BATTERY=no ;; esac
 
 say() { printf '\n\033[1;31m==>\033[0m %s\n' "$1"; }
 
@@ -21,9 +21,10 @@ if [ "$(id -u)" -eq 0 ]; then
   echo "root ではなく、ふだんのユーザーで打ってください（途中で sudo のパスワードを聞きます）"; exit 1
 fi
 
-say "1/6 ソフトを入れる（Zero W だと10〜20分かかります）"
+say "1/6 ソフトを入れる（Zero W だと数分〜10分ほど。途中でもう一度パスワードを聞かれることがあります）"
 sudo apt-get update
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y bluez bluez-alsa-utils libasound2-plugin-bluez mpv python3-evdev
+# --no-install-recommends: 「おすすめ」（画面や動画のための部品）は入れない。ラジオには要らない
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bluez bluez-alsa-utils libasound2-plugin-bluez mpv python3-evdev
 
 say "2/6 スピーカーのボタンを受け取る仕組み（uinput）を有効にする"
 grep -qx uinput /etc/modules || echo uinput | sudo tee -a /etc/modules >/dev/null
@@ -41,7 +42,7 @@ say "5/6 電源を入れたら自動で動くようにする"
 curl -fsSL "$REPO_RAW/eagles-radio.service" | sudo tee /etc/systemd/system/eagles-radio.service >/dev/null
 
 if [ "$BATTERY" = yes ]; then
-  say "おまけ: 電池の残りを見られるようにする（ハンズフリーを有効に）"
+  say "電池の残りを見られるようにする（ハンズフリーを有効に。出るかはスピーカーしだい）"
   sudo mkdir -p /etc/systemd/system/bluealsa.service.d
   printf '[Service]\nExecStart=\nExecStart=/usr/bin/bluealsa -S -p a2dp-source -p a2dp-sink -p hfp-ag\n' \
     | sudo tee /etc/systemd/system/bluealsa.service.d/battery.conf >/dev/null

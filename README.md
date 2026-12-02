@@ -19,10 +19,10 @@ Raspberry Pi と Bluetooth スピーカーで作る、**スピーカーの電源
 curl -sL https://raw.githubusercontent.com/oyowork-art/eagles-radio/main/setup.sh | bash
 ```
 
-電池の残りも見たいとき（bluez-alsa のハンズフリーを有効にします。やらなくても動きます）:
+電池の残り（スピーカーが知らせてくる機種だけ）も一緒に見られるようになります。いらないときは:
 
 ```
-curl -sL https://raw.githubusercontent.com/oyowork-art/eagles-radio/main/setup.sh | bash -s -- --battery
+curl -sL https://raw.githubusercontent.com/oyowork-art/eagles-radio/main/setup.sh | bash -s -- --no-battery
 ```
 
 3. 設定画面を開いて、配信の URL を入れ、スピーカーをペアリングする
