@@ -1,0 +1,14 @@
+[Unit]
+Description=Eagles radio (internet radio on a Bluetooth speaker)
+After=bluetooth.service bluealsa.service network-online.target
+Wants=network-online.target
+
+[Service]
+# スピーカーは設定画面でペアリングすると覚える（config.json）。
+# 画面を使わないときは、最後に MAC アドレスを並べてもよい（例: eagles_radio.py XX:XX:XX:XX:XX:XX）
+ExecStart=/usr/bin/python3 /opt/eagles-radio/eagles_radio.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
