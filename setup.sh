@@ -5,6 +5,8 @@
 #   curl -sL https://raw.githubusercontent.com/oyowork-art/eagles-radio/main/setup.sh | bash -s -- --no-battery
 #
 # Raspberry Pi OS Lite（trixie）に、Raspberry Pi Imager で書き込み、SSH で入ったあとに打つ。
+# 古いパソコンに Debian 13（画面なし）を入れた物でも動く。curl がないときは:
+#   wget -qO- https://raw.githubusercontent.com/oyowork-art/eagles-radio/main/setup.sh | bash
 # やっていることは、note の記事の手順と同じ。
 set -euo pipefail
 
@@ -24,7 +26,9 @@ fi
 say "1/6 ソフトを入れる（Zero W だと数分〜10分ほど。途中でもう一度パスワードを聞かれることがあります）"
 sudo apt-get update
 # --no-install-recommends: 「おすすめ」（画面や動画のための部品）は入れない。ラジオには要らない
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bluez bluez-alsa-utils libasound2-plugin-bluez mpv python3-evdev
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bluez bluez-alsa-utils libasound2-plugin-bluez mpv python3-evdev \
+  curl avahi-daemon
+# curl と avahi-daemon（「名前.local」で開ける仕組み）はラズパイには最初から入っている。パソコンの Debian 用
 
 say "2/6 スピーカーのボタンを受け取る仕組み（uinput）を有効にする"
 grep -qx uinput /etc/modules || echo uinput | sudo tee -a /etc/modules >/dev/null
@@ -32,6 +36,14 @@ sudo modprobe uinput
 
 say "3/6 Bluetooth のブロックを外す（Lite は最初ブロックされている）"
 sudo rfkill unblock bluetooth
+
+# ふたを閉じても眠らないようにする（ノートパソコンのときだけ）
+if ls /proc/acpi/button/lid/* >/dev/null 2>&1; then
+  sudo mkdir -p /etc/systemd/logind.conf.d
+  printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\n' \
+    | sudo tee /etc/systemd/logind.conf.d/eagles-radio.conf >/dev/null
+  sudo systemctl kill -s HUP systemd-logind
+fi
 
 say "4/6 プログラムを置く（$APP_DIR）"
 sudo mkdir -p "$APP_DIR"
