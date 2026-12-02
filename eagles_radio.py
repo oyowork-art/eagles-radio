@@ -39,8 +39,8 @@ DEFAULT_STATION = {
     "url": "ここに探したURLを入れる",
     "timetable": "rakutenfm",
 }
-# Rakuten.FM の番組表のデータの URL は、配信の URL と同じく公式ページから探して
-# config.json の "rakutenfm_timetable_url" に入れる（入れなければ番組表は出ない）
+# Rakuten.FM の番組表は作者の家だけで使う機能。config.json に "rakutenfm_timetable_url" が
+# 入っているときだけ、番組名と今日の番組表を出す（入っていなければ何も出ない）
 
 # スピーカーによって送ってくるキーが違うので、どれでも「切り替え」にする
 PLAY_KEYS = {ecodes.KEY_PLAYCD, ecodes.KEY_PAUSECD, ecodes.KEY_PLAYPAUSE,
@@ -448,7 +448,8 @@ def status():
         "timetable": timetable_today(st.get("timetable")),
         "title": title,
         "speaker": spk,
-        "stations": [{"id": s["id"], "name": s["name"], "url": s["url"]} for s in cfg["stations"]],
+        "stations": [{"id": s["id"], "name": s["name"], "url": s["url"],
+                      "timetable": s.get("timetable")} for s in cfg["stations"]],
         "paired": paired, "lost": lost,
         "scan": {"running": scan["running"], "msg": scan["msg"],
                  "found": [{"mac": m, "name": n} for m, n in scan["found"].items()
@@ -573,7 +574,7 @@ PAGE = r"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
 <title>Eagles Radio</title><style>
 :root{--bg:#f4f1ec;--card:#fff;--fg:#17202f;--muted:#6b7280;--line:#e7e2da;--accent:#a3123a;--ok:#16a34a;--shadow:0 1px 2px #0000000d,0 8px 24px #0000000f}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b22;--fg:#eef0f4;--muted:#9aa3b2;--line:#262b35;--shadow:none}}
-*{box-sizing:border-box}html,body{margin:0}body{font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;background:var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}*{box-sizing:border-box}html,body{margin:0}body{font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;background:var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased}
 main{max-width:560px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 16px 96px}
 header{display:flex;align-items:center;justify-content:space-between;margin:4px 2px 14px}
 .brand{font-weight:800;letter-spacing:.14em;font-size:.8rem;color:var(--muted)}.brand b{color:var(--accent)}
