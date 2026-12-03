@@ -27,8 +27,8 @@ say "1/6 ソフトを入れる（Zero W だと数分〜10分ほど。途中で�
 sudo apt-get update
 # --no-install-recommends: 「おすすめ」（画面や動画のための部品）は入れない。ラジオには要らない
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bluez bluez-alsa-utils libasound2-plugin-bluez mpv python3-evdev \
-  curl avahi-daemon
-# curl と avahi-daemon（「名前.local」で開ける仕組み）はラズパイには最初から入っている。パソコンの Debian 用
+  curl avahi-daemon rfkill
+# curl・avahi-daemon（「名前.local」で開ける仕組み）・rfkill はラズパイには最初から入っている。パソコンの Debian 用
 
 say "2/6 スピーカーのボタンを受け取る仕組み（uinput）を有効にする"
 grep -qx uinput /etc/modules || echo uinput | sudo tee -a /etc/modules >/dev/null
