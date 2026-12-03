@@ -1,0 +1,16 @@
+{
+  "name": "Eagles Radio",
+  "short_name": "Eagles Radio",
+  "description": "Bluetooth スピーカーの電源を入れるだけで流れるラジオ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f1ec",
+  "theme_color": "#6e0f22",
+  "lang": "ja",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
