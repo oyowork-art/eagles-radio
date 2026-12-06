@@ -114,6 +114,9 @@ def start():
             "mpv", "--no-video", "--no-terminal", "--ytdl=no",
             "--audio-device=alsa/bluealsa:PROFILE=a2dp",  # 音楽用の通り道だけを使う
             "--cache=yes", "--cache-secs=15", "--network-timeout=15",
+            # 流し始めにためが無く、Wi-Fi が遅いと最初の1〜2分ブツブツ切れた（2026-12-06）
+            # → 5秒ためてから鳴らす（取り始める位置は今までどおりなので、遅れは増えない）
+            "--cache-pause-initial=yes", "--cache-pause-wait=5",
             "--audio-buffer=1",  # 音の出口に1秒ためて、途切れにくくする
             "--input-ipc-server=" + MPV_SOCK,
             st["url"],
