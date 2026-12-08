@@ -30,7 +30,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(HERE, "config.json")
 MPV_SOCK = "/run/eagles-radio-mpv.sock"
 WEB_PORT = 8080
-AUTO_PLAY_DELAY = 3  # つながってから自動で再生するまでの秒数
+# つながってから自動で再生するまでの秒数。配信を開くのに約3秒かかり、その間に
+# 音の通り道ができるので、待たずに始める（2026-12-08 3秒→0秒。鳴るまでが約3秒早くなる）
+AUTO_PLAY_DELAY = 0
 
 # 最初の放送局（config.json がないときだけ使う）。URL は公式ページから探して入れる
 DEFAULT_STATION = {
@@ -124,7 +126,7 @@ def start():
 
 
 def stop():
-    global player
+    global player, paused_at
     with lock:
         if player and player.poll() is None:
             log("停止")
@@ -134,13 +136,60 @@ def stop():
             except subprocess.TimeoutExpired:
                 player.kill()
         player = None
+        paused_at = 0.0
 
 
-def set_play(on):
+# ▶ で止めたときは、すぐには配信を切らずに一時停止にしておく。開き直すと鳴るまで
+# 7〜11秒かかったので（2026-12-08）、HOLD_SECS 以内に ▶ を押せばすぐ続きが鳴る。
+# 止めている間も配信は読み続け、再開のときに読んだぶんをとばすので、遅れは増えない。
+# HOLD_SECS たったら配信も止める（止めっぱなしで受け続けないように）
+HOLD_SECS = 60
+paused_at = 0.0     # 一時停止にした時刻（0 なら一時停止ではない）
+
+
+def pause():
+    global paused_at
+    with lock:
+        if not (player and player.poll() is None):
+            return
+        if (mpv_cmd("set_property", "cache-secs", HOLD_SECS + 15) is None
+                or mpv_cmd("set_property", "pause", True) is None):
+            stop()
+            return
+        paused_at = time.time()
+        log(f"一時停止（{HOLD_SECS}秒たったら配信も止める）")
+
+
+def resume():
+    """一時停止からすぐ再開する。できなければ False"""
+    global paused_at
+    with lock:
+        if not (paused_at and player and player.poll() is None):
+            return False
+        paused_at = 0.0
+        if mpv_cmd("set_property", "pause", False) is None:
+            stop()
+            return False
+        mpv_cmd("set_property", "cache-secs", 15)
+        # 止めている間に読んだぶんをとばして、元の遅れに戻す（5秒はためておく）
+        ahead = mpv_get("demuxer-cache-duration") or 0
+        if ahead > 5:
+            mpv_cmd("seek", round(ahead - 5, 1), "relative")
+        log("再開")
+        return True
+
+
+def set_play(on, hold=False):
     global want_play
     with lock:
         want_play = on
-        start() if on else stop()
+        if on:
+            if not resume():
+                start()  # 流れていなければ開く（流れているときは何もしない）
+        elif hold:
+            pause()
+        else:
+            stop()
 
 
 def toggle():
@@ -149,22 +198,35 @@ def toggle():
     if now - last_press < 1.0:  # 1回押しで2回届くスピーカー対策
         return
     last_press = now
-    set_play(not want_play)
+    set_play(not want_play, hold=True)
 
 
-def mpv_get(prop):
-    """再生中の mpv に聞く（曲名など）。答えがなければ None"""
+def mpv_cmd(*args):
+    """再生中の mpv に命令を送る。答え（dict）を返す。うまくいかなければ None"""
     try:
         with socket.socket(socket.AF_UNIX) as s:
             s.settimeout(1)
             s.connect(MPV_SOCK)
-            s.sendall(json.dumps({"command": ["get_property", prop]}).encode() + b"\n")
+            s.sendall(json.dumps({"command": list(args)}).encode() + b"\n")
             buf = b""
-            while b"\n" not in buf:
-                buf += s.recv(4096)
-            return json.loads(buf.split(b"\n")[0]).get("data")
+            while True:
+                while b"\n" not in buf:
+                    chunk = s.recv(4096)
+                    if not chunk:
+                        return None
+                    buf += chunk
+                line, buf = buf.split(b"\n", 1)
+                ans = json.loads(line)
+                if "error" in ans:  # 答えの前に届く知らせ（event）は読みとばす
+                    return ans if ans["error"] == "success" else None
     except (OSError, ValueError):
         return None
+
+
+def mpv_get(prop):
+    """再生中の mpv に聞く（曲名など）。答えがなければ None"""
+    ans = mpv_cmd("get_property", prop)
+    return ans.get("data") if ans else None
 
 
 # ---------- 番組表（Rakuten.FM TOHOKU） ----------
@@ -425,7 +487,7 @@ def bt_remove(mac):
 
 def status():
     st = current_station() or {}
-    playing = bool(player and player.poll() is None)
+    playing = bool(player and player.poll() is None and not paused_at)
     title = None
     if playing:
         meta = mpv_get("metadata") or {}
@@ -503,7 +565,7 @@ class Web(BaseHTTPRequestHandler):
         if p == "/api/play":
             set_play(True)
         elif p == "/api/stop":
-            set_play(False)
+            set_play(False, hold=True)
         elif p == "/api/station":
             with lock:
                 if not any(s["id"] == req.get("id") for s in cfg["stations"]):
@@ -513,6 +575,8 @@ class Web(BaseHTTPRequestHandler):
                 if want_play:
                     stop()
                     start()
+                elif paused_at:
+                    stop()  # 一時停止中の前の局は捨てる（再開で前の局が鳴らないように）
         elif p == "/api/station/add":
             name, url = str(req.get("name", "")).strip(), str(req.get("url", "")).strip()
             if not name or not re.match(r"https?://", url):
@@ -539,9 +603,12 @@ class Web(BaseHTTPRequestHandler):
                 st.update(name=name, url=url)
                 save_config()
                 # 流している局の URL を変えたら、新しい URL で流し直す
-                if url_changed and st["id"] == cfg.get("current") and want_play:
-                    stop()
-                    start()
+                if url_changed and st["id"] == cfg.get("current"):
+                    if want_play:
+                        stop()
+                        start()
+                    elif paused_at:
+                        stop()
         elif p == "/api/station/delete":
             with lock:
                 if len(cfg["stations"]) <= 1:
@@ -784,7 +851,7 @@ def main():
             if time.time() - last_try > 15:
                 try_connect()
                 last_try = time.time()
-            time.sleep(2)
+            time.sleep(0.5)  # つながったのにすぐ気づけるよう、見るのは0.5秒ごと（電波は使わない）
             continue
 
         log(f"スピーカーがつながった: {dev.name}")
@@ -798,6 +865,8 @@ def main():
                 # 配信が切れたら、再生のままならつなぎ直す
                 with lock:
                     dead = want_play and player and player.poll() is not None
+                    if paused_at and time.time() - paused_at > HOLD_SECS:
+                        stop()  # 止めて HOLD_SECS たったので、配信も止める
                 if dead:
                     log("配信が切れたのでつなぎ直す")
                     time.sleep(3)
