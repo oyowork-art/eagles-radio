@@ -192,6 +192,15 @@ def set_play(on, hold=False):
             stop()
 
 
+def power_off():
+    """設定画面の「電源を切る」。ラジオを止めてから本体を止める。
+    いきなり電源を抜くと SD の中身がこわれることがあった（2026-12-08 Wi-Fi の設定が消えた）"""
+    log("電源を切る（設定画面から）")
+    set_play(False)
+    time.sleep(2)  # 画面への答えが届くのを待つ
+    subprocess.run(["systemctl", "poweroff"])
+
+
 def toggle():
     global last_press
     now = time.time()
@@ -629,6 +638,8 @@ class Web(BaseHTTPRequestHandler):
             threading.Thread(target=bt_switch, args=(mac,), daemon=True).start()
         elif p == "/api/bt/remove" and mac:
             bt_remove(mac)
+        elif p == "/api/poweroff":
+            threading.Thread(target=power_off, daemon=True).start()
         else:
             return self._json(404, {"error": "not found"})
         btinfo["now"] = True  # 操作のあとは、すぐ調べ直す
@@ -720,7 +731,10 @@ input{font:inherit;width:100%;padding:12px;margin:8px 0 0;border:1px solid var(-
 <details class="tt" id="ttbox" open hidden><summary>今日の番組表</summary><div id="tt"></div></details>
 <h2>スピーカー</h2><div class="list" id="speakers"></div>
 <div class="links"><button class="btn ghost" id="openst">放送局の設定</button><button class="btn ghost" id="openadd">＋ スピーカーを足す</button></div>
+<button class="btn ghost wide" id="poweroff" style="margin-top:28px">電源を切る</button>
+<p class="hint">電源を抜く前に押してください。いきなり抜くと、中の設定がこわれることがあります。</p>
 </main>
+<section class="sheet" id="offsheet" aria-label="電源を切っています"><main><div class="empty" style="padding-top:30vh"><div style="font-size:1.1rem;font-weight:800;color:var(--fg);margin-bottom:12px">電源を切っています</div>本体のランプが消えるまで、30秒ほど待ってから電源を抜いてください。<br>また使うときは、電源を挿し直すだけです。</div></main></section>
 <section class="sheet" id="stsheet" aria-label="放送局の設定"><main>
 <header><button class="back" data-close="stsheet">‹ もどる</button><div class="brand">放送局の設定</div></header>
 <h2>登録している局</h2><div class="list" id="stations"></div>
@@ -748,7 +762,7 @@ const I={play:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-
 radio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/></svg>',
 spk:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="3"/><circle cx="12" cy="14" r="3.5"/><circle cx="12" cy="6.5" r="1"/></svg>'};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let S=null,tt,lastMsg='',pairing=false,editing=null;
+let S=null,tt,lastMsg='',pairing=false,editing=null,off=false;
 function renderOpts(){if(!S)return;const q=$('pickq').value.trim().toLowerCase();
  const L=S.stations.filter(x=>!q||x.name.toLowerCase().includes(q));
  $('opts').innerHTML=L.map(x=>'<button class="opt'+(x.id===S.station.id?' on':'')+'" role="option" data-pick="'+x.id+'"><span class="ck"></span><span class="grow"><div class="t">'+esc(x.name)+'</div><div class="s">'+esc(x.url)+'</div></span></button>').join('')||'<div class="empty">見つかりません</div>'}
@@ -763,7 +777,7 @@ async function post(p,b){const r=await fetch(p,{method:'POST',headers:{'Content-
 function sig(v){if(v==null)return'';const n=v>=0?4:v>=-3?3:v>=-6?2:1;return '<span class="sig" title="電波 '+v+'">'+[1,2,3,4].map(k=>'<i class="'+(k<=n?'on':'')+'" style="height:'+(k*3)+'px"></i>').join('')+'</span>'}
 function bat(v){if(v==null)return'';const c=v<=20?'#dc2626':v<=50?'#d97706':'#16a34a';return '<span class="bat" title="電池の残り"><svg viewBox="0 0 26 14"><rect x="1" y="1" width="21" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="23" y="4.5" width="2.2" height="5" rx="1" fill="currentColor"/><rect x="3" y="3" width="'+(17*v/100).toFixed(1)+'" height="8" rx="1.5" fill="'+c+'"/></svg>'+v+'%</span>'}
 function spkItem(name,sub,right,sel){return '<div class="item'+(sel?' sel':'')+'"><div class="icon">'+I.spk+'</div><div class="grow"><div class="t">'+name+'</div><div class="s wrap">'+sub+'</div></div>'+right+'</div>'}
-async function refresh(){try{S=await (await fetch('/api/status',{cache:'no-store'})).json()}catch(e){$('pill').textContent='つながりません';return}
+async function refresh(){if(off)return;try{S=await (await fetch('/api/status',{cache:'no-store'})).json()}catch(e){$('pill').textContent='つながりません';return}
  const s=S;$('hero').classList.toggle('playing',s.playing);
  $('st').textContent=s.station.name||'—';$('url').textContent=s.station.url||'';
  $('prog').textContent=s.program||'—（この局は取れません）';$('title').textContent=s.title||'—（この局は取れません）';
@@ -804,7 +818,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  else if(d.del&&confirm('この局を一覧から消しますか？'))post('/api/station/delete',{id:d.del});
  else if(d.con)post('/api/bt/connect',{mac:d.con});
  else if(d.rm&&confirm('「'+d.name+'」の登録を消しますか？\n消すと、次に使うときはもう一度ペアリングが必要です。\n（切り替えるだけなら「切り替え」を押してください）'))post('/api/bt/remove',{mac:d.rm});
- else if(d.pair){pairing=true;post('/api/bt/pair',{mac:d.pair})}});
+ else if(d.pair){pairing=true;post('/api/bt/pair',{mac:d.pair})}
+ else if(b.id==='poweroff'&&confirm('ラジオの電源を切りますか？\n切ったあと、本体のランプが消えるまで30秒ほど待ってから電源を抜いてください。')){if(await post('/api/poweroff')){off=true;$('offsheet').classList.add('open')}}});
 $('scrim').addEventListener('click',()=>picker(false));$('pickq').addEventListener('input',renderOpts);
 refresh();setInterval(()=>{if(!document.hidden)refresh()},5000);
 </script></body></html>"""
